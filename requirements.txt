@@ -1,0 +1,10 @@
+python==3.12.8
+openai==1.109.1
+openai-agents==0.3.2
+deepeval==3.6.0
+pytest==8.4.2
+ruf==0.13.2
+black==25.9.0
+feedparser==6.0.12
+beautifulsoup4==4.14.2
+
