@@ -1,21 +1,36 @@
 from agents import function_tool
+from openai import OpenAI
 import feedparser
 import requests
 import hashlib
 from bs4 import BeautifulSoup
 from datetime import datetime
+import json
 
 import feeds 
 
 @function_tool
-def rss_handler(sources: dict) -> list[dict]:
+def list_feed_groups() -> list:
+    """
+    Return a list of feed-group variable names exported from feeds.py (e.g. ['news_dict','tech_dict']).
+    """
+    return [name for name, val in vars(feeds).items() if name.endswith("_dict") and isinstance(val, dict)]
+
+
+@function_tool
+def rss_handler(source_list: list) -> list[dict]:
     '''
-    Parses RSS feeds of multiple sources from a dictionary and returns entries with 
+    Parses RSS feeds of multiple sources from a list of one or more dictionaries and returns entries with 
     title, summary, link, published date and unique identifier.
     If an entry does not have a summary or link, it is skipped.
 
-    Parameters: 
-    sources (dict): A dictionary of source names and their RSS feed URLs.
+    
+    Accepts source_list which is either:
+      -a list of dicts (each containing multiple sources from the same theme and mapping source_name->url)
+      -a list of strings (each a feed-group name from feeds.py like "news_dict")
+      -a mix of the above; single-element lists work too.
+
+    Strings that match a *_dict in feeds.py are expanded; other strings are ignored with a warning.
 
     Returns:
     article_list: A list of dictionaries with entry titles as keys and a list of 
@@ -23,10 +38,42 @@ def rss_handler(sources: dict) -> list[dict]:
     represents all articles from a single source.
     '''
 
+    # Normalize input: accept a Python list or a JSON-array string.
+    # If model/runner returned JSON text, parse it
+    if isinstance(source_list, str):
+        try:
+            source_list = json.loads(source_list)
+        except json.JSONDecodeError:
+            raise TypeError("rss_handler expects a Python list or a JSON array string (e.g. '[\"news_dict\"]')")
+    if not isinstance(source_list, list):
+        raise TypeError("rss_handler expects a list of dicts or strings")
+
+     # Resolve input into mapping name -> url
+    resolved_dict = {}
+    for item in source_list:
+        if isinstance(item, str):
+            # try exact attribute name, then name + "_dict"
+            candidate = getattr(feeds, item, None) or getattr(feeds, f"{item}_dict", None)
+            if isinstance(candidate, dict):
+                resolved_dict.update(candidate)
+                continue
+            else:
+                # unknown string: ignore
+                continue
+        if isinstance(item, dict):
+            #  treat dict as mapping name->url
+            resolved_dict.update(item)
+            continue
+        # ignore other types
+
     article_list = []
 
-    for source_name, rss_url in sources.items():
-        feed = feedparser.parse(rss_url)
+    for source_name, rss_url in resolved_dict.items():
+        try:
+            feed = feedparser.parse(rss_url)
+        except Exception:
+        # Skip this source if feed can't be parsed
+            continue
         for entry in feed.entries:
             # Skip entries that don't have summary, link, or title.
             if not (hasattr(entry, "title") and (hasattr(entry, "link") or hasattr(entry, "id"))):
@@ -38,7 +85,6 @@ def rss_handler(sources: dict) -> list[dict]:
 
 
             if hasattr(entry, "published_parsed") and entry.published_parsed is not None:
-                # include seconds if available
                 dt = datetime(*entry.published_parsed[0:5])
                 entry_published = dt.strftime("%Y-%m-%d %H:%M")
             else:
@@ -59,19 +105,27 @@ def rss_handler(sources: dict) -> list[dict]:
     return article_list
 
 @function_tool
-def filter_articles(articles_list: list, keyword: str, num_articles: int) -> list[dict]:
+def filter_articles(articles_list: list[dict], keyword: str, num_articles: int | str) -> list[dict]:
     '''
     Filters articles and returns the ones most relevant to the given keyword.
 
     Parameters:
     - articles_list (list of dictionaries): List of articles to filter. Each dictionary contains all parameters of a single article.
     - keyword (str): Keyword to filter articles by.
-    - num_articles (int): Number of top articles to return.
+    - num_articles (int or str): Number of top articles to return.
 
     Returns:
     - chosen_articles (list of dictionaries): List of filtered articles.
     '''
-    
+
+    # Make sure num_articles is a positive integer
+    try:
+        num_articles = int(num_articles)
+    except (TypeError, ValueError):
+        raise TypeError("num_articles must be an integer or a numeric string")
+    if num_articles <= 0:
+        raise ValueError("num_articles must be a positive integer")
+
     # Convert to ID-based dictionary for more accurate gpt handling
 
     articles_by_id = {
@@ -154,13 +208,12 @@ def retrive_full_articles(article_list):
     return full_articles
 
 @function_tool
-def summarize_articles(chosen_articles: list[dict], gpt_parms: dict) -> list[dict]:
+def summarize_articles(chosen_articles: list[dict]) -> list[dict]:
     '''
     Summarizes the chosen articles.
 
     Parameters:
     - chosen_articles (list of dictionaries): List of articles to summarize.
-    - gpt_parms (dict): Parameters for the GPT model.
 
     Returns:
     - summaries (list of dictionaries): List of headlines and summaries for the chosen articles.
@@ -180,10 +233,10 @@ def summarize_articles(chosen_articles: list[dict], gpt_parms: dict) -> list[dic
             {"role": "system", "content": (f"You are a professional article summarizer. For each article you receive, your task is to: "      
                                             f"1. Generate a headline that conveys the main idea/topic of the article. "
                                             f" - The headline should be concise, between 1 and 2 sentences. "
-                                            f"- The headline length must not exceed {gpt_parms['headline_token_num']} tokens. "
+                                            f"- The headline length must not exceed 20 tokens. "
                                             f"2. Generate a summary of the article with the most important details. "
                                             f" - The summary should be clear and informative. "
-                                            f"- IMPORTANT: The summary length must EXACTLY between {gpt_parms['summary_token_num_min']} - {gpt_parms['summary_token_num_max']} tokens," 
+                                            f"- IMPORTANT: The summary length must EXACTLY between 150 - 200 tokens," 
                                             f" If your summary is too short, add more details, context, or examples. "
                                             f" If your summary is too long, be more concise but stay within the range. " 
                                             f"Return a JSON array where each object has: 'headline' and 'summary' field. "
