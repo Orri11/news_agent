@@ -1,6 +1,7 @@
 python==3.12.8
 openai==1.109.1
-openai-agents==0.3.2
+openai-agents== 0.3.3
+python-dotenv==1.1.1
 deepeval==3.6.0
 pytest==8.4.2
 ruf==0.13.2

@@ -1,0 +1,142 @@
+# NewsAgent
+
+## Project Overview
+
+**NewsAgent** is a specialized AI agent designed to fetch, filter, and summarize news articles or blog posts based on user interests. The agent leverages a structured pipeline of tools to ensure relevance, determinism, and concise summaries.
+
+**Chosen Use Case:**
+Provide users with a curated list of summaries on topics of interest, e.g., technology, sports, health, or recent news, with control over the number of returned articles. The agent ensures that the output is structured, consistent, and avoids repetition.
+
+---
+
+## Repository Structure
+
+```
+repo/
+├─ app/
+│  ├─ agent.py
+│  ├─ tools.py
+   ├─ feeds.py
+│  └─ __init__.py
+├─ evals/
+│  ├─ test_behavior.py
+│  ├─ test_tools.py
+│  └─ test_regression.py
+├─ .env.example
+├─ requirements.txt
+├─ README.md
+```
+
+---
+
+## Setup
+
+1. **Clone the repository**
+
+```bash
+git clone <repo_url>
+cd repo
+```
+
+2. **Create a virtual environment and activate it**
+
+```bash
+python -m venv venv
+source venv/bin/activate  # Linux/Mac
+venv\Scripts\activate     # Windows
+```
+
+3. **Install dependencies**
+
+```bash
+pip install -r requirements.txt
+```
+
+4. **Set environment variables**
+   Copy `.env.example` to `.env` and fill in any required API keys.
+
+---
+
+## Run the Agent
+
+```python
+from app.agent import NewsAgent
+
+news_agent = NewsAgent()
+
+# Example query
+query = {"interest": "technology", "num_articles": 3}
+summaries = news_agent.run(query)
+
+print(summaries)
+```
+
+The output is a **list of dictionaries**, each containing:
+
+```python
+[
+    {
+        "headline": "Article Headline",
+        "summary": "Short summary of the article"
+    },
+    ...
+]
+```
+
+---
+
+## Testing
+
+All tests are located in the `evals/` directory. Tests include:
+
+* **LLM-based DeepEval metrics**: relevance and correctness of summaries.
+* **Non-LLM deterministic checks**: tool integration, correct filtering, and feed group selection.
+* **Regression protection**: ensures outputs remain consistent over time.
+
+Run all tests with:
+
+```bash
+pytest -q
+```
+
+Or a single file:
+
+```bash
+pytest -q evals/test_behavior.py
+```
+
+---
+
+## Design 
+
+1. **Tool-based architecture:**
+
+   * Each step of the pipeline (`list_feed_groups`, `rss_handler`, `filter_articles`, `retrive_full_articles`, `summarize_articles`) is modular.
+   * Easier testing, debuggable, deterministic where needed, but slightly more complex orchestration code.
+
+2. **Article capping and default behavior:**
+
+   * Defaults to 3 articles if no number is provided; caps at 10 for large requests.
+   * Pros: Prevents excessive API calls and ensures manageable output, but users cannot request more than 10 articles
+
+3. **Return structured data, not raw text:**
+
+   * The agent returns summaries in a list of dicts rather than printing articles.
+
+---
+
+## Demo Prompts
+
+**Example 1:**
+
+```python
+query = {"Give me 2 articles about artifical intelligence"}
+Headline: Mistral nears $14B valuation after €2B funding round
+
+Summary: Mistral AI is reportedly closing a €2 billion funding round that would value the two-year-old French startup at about $14 billion. Founded by former DeepMind and Meta researchers, Mistral builds open-source language models and Le Chat, an AI chatbot tailored for European users. The deal would be its first major raise since a June 2024 valuation of €5.8 billion; prior investors include Andreessen Horowitz and General Catalyst. The raise comes amid a surge in European AI funding, with Dealroom reporting 55% year‑on‑year growth and multiple new unicorns.
+
+Headline: NotebookLM adds customizable tones and formats for AI podcasts
+
+Summary: Google’s NotebookLM now allows users to pick the tone and format of its AI-generated Audio Overviews, offering Deep Dive, Brief, Critique, and Debate styles with adjustable length. Deep Dive features two AI hosts in detailed conversation; Brief gives concise summaries; Critique provides evaluative feedback; Debate presents opposing viewpoints. Google also added new voices for the podcasts and launched Video Overviews, featured notebooks, and standalone Android and iOS apps. The new audio formats will roll out in all languages and should reach users this week.
+```
+
