@@ -34,7 +34,7 @@ repo/
 1. **Clone the repository**
 
 ```bash
-git clone <repo_url>
+git clone 
 cd repo
 ```
 
@@ -42,8 +42,7 @@ cd repo
 
 ```bash
 python -m venv venv
-source venv/bin/activate  # Linux/Mac
-venv\Scripts\activate     # Windows
+source venv/bin/activate  
 ```
 
 3. **Install dependencies**
@@ -60,15 +59,12 @@ pip install -r requirements.txt
 ## Run the Agent
 
 ```python
-from app.agent import NewsAgent
 
-news_agent = NewsAgent()
+python -m app.agent
 
 # Example query
-query = {"interest": "technology", "num_articles": 3}
-summaries = news_agent.run(query)
+query = "give me some articles about football in Europe"
 
-print(summaries)
 ```
 
 The output is a **list of dictionaries**, each containing:
@@ -130,7 +126,7 @@ pytest -q evals/test_behavior.py
 **Example 1:**
 
 ```python
-query = {"Give me 2 articles about artifical intelligence"}
+query = "Give me 2 articles about artifical intelligence"
 Headline: Mistral nears $14B valuation after €2B funding round
 
 Summary: Mistral AI is reportedly closing a €2 billion funding round that would value the two-year-old French startup at about $14 billion. Founded by former DeepMind and Meta researchers, Mistral builds open-source language models and Le Chat, an AI chatbot tailored for European users. The deal would be its first major raise since a June 2024 valuation of €5.8 billion; prior investors include Andreessen Horowitz and General Catalyst. The raise comes amid a surge in European AI funding, with Dealroom reporting 55% year‑on‑year growth and multiple new unicorns.
