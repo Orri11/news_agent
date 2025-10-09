@@ -1,4 +1,4 @@
-from agents import Tool, function_tool
+from agents import function_tool, FunctionTool
 from openai import OpenAI
 from typing import List, Union, Dict
 import feedparser
@@ -10,7 +10,11 @@ import json
 from pathlib import Path
 
 from app import feeds
+import os
+from dotenv import load_dotenv
 
+load_dotenv()
+client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
 memory_file = Path("article_memory.json")
 
 
@@ -22,25 +26,10 @@ def list_feed_groups() -> list:
     return [name for name, val in vars(feeds).items() if name.endswith("_dict") and isinstance(val, dict)]
 
 @function_tool
-def rss_handler(source_list: list) -> list:
-    '''
-    Parses RSS feeds of multiple sources from a list of one or more dictionaries and returns entries with 
-    title, summary, link, published date and unique identifier.
-    If an entry does not have a summary or link, it is skipped.
-
-    
-    Accepts source_list which is either:
-      -a list of dicts (each containing multiple sources from the same theme and mapping source_name->url)
-      -a list of strings (each a feed-group name from feeds.py like "news_dict")
-      -a mix of the above; single-element lists work too.
-
-    Strings that match a *_dict in feeds.py are expanded; other strings are ignored with a warning.
-
-    Returns:
-    article_list: A list of dictionaries with entry titles as keys and a list of 
-    [summary, link, published date, static identifier] as values. Each dictionary in the list
-    represents all articles from a single source.
-    '''
+def rss_handler(source_list: list[str]):
+    """
+    Fetches RSS feeds from multiple sources.
+    """
 
     # Normalize input: accept a Python list or a JSON-array string.
     # If model/runner returned JSON text, parse it
@@ -105,63 +94,34 @@ def rss_handler(source_list: list) -> list:
                 "date": entry_published,
                 "id": entry_id
             })
+            
 
     return article_list
 
 
-@function_tool
-def filter_articles(articles_list: list, keyword: str, num_articles: str, allow_seen_fallback: bool = True) -> list:
-    '''
-    Filters articles and returns the ones most relevant to the given keyword
-    while remembering and avoiding previously shown articles via a persistent memory file.
+@function_tool  
+def filter_articles(articles_list, keyword, num_articles):
+    """
+    Filters articles and returns the ones most relevant to the given keyword.
+    """
 
-    Parameters:
-    - articles_list (list of dictionaries): List of articles to filter. Each dictionary contains all parameters of a single article.
-    - keyword (str): Keyword to filter articles by.
-    - num_articles (int or str): Number of top articles to return.
+    if not isinstance(num_articles, int):
+        try:
+            num_articles = int(num_articles)
+        except (ValueError, TypeError):
+            raise TypeError("num_articles must be an integer or numeric string")
 
-    Returns:
-    - chosen_articles (list of dictionaries): List of filtered articles.
-    '''
-    # --- Load seen article IDs ---
-    seen_ids = set()
-    try:
-        if memory_file.exists():
-            data = json.loads(memory_file.read_text())
-            if isinstance(data, list):
-                seen_ids = set(map(str, data))
-    except Exception:
-        seen_ids = set()
-
-    # Make sure num_articles is a positive integer
-    try:
-        num_articles = int(num_articles)
-    except (TypeError, ValueError):
-        raise TypeError("num_articles must be an integer or a numeric string")
-    if num_articles <= 0:
-        raise ValueError("num_articles must be a positive integer")
-    
-        # --- Build candidate pool ---
-    unseen_pool = [a for a in articles_list if str(a.get("id")) not in seen_ids]
-    candidate_pool = list(unseen_pool)
-
-    # If not enough unseen, fill with seen ones automatically (default behavior)
-    if len(candidate_pool) < num and allow_seen_fallback:
-        seen_pool = [
-            a for a in articles_list
-            if str(a.get("id")) in seen_ids and a not in unseen_pool
-        ]
-        candidate_pool.extend(seen_pool)
-
-    if not candidate_pool:
-        return []
+    # Convert num_articles to string if needed
+    if isinstance(num_articles, int):
+        num_articles = str(num_articles)
+        
 
     # Convert to ID-based dictionary for more accurate gpt handling
 
     articles_by_id = {
         id: {"source": article["source"], "title": article["title"], "summary": article["summary"], 
              "link": article["link"], "date": article["date"], "content_id": article["id"]}
-        for id, article in enumerate(candidate_pool, start=1)
+        for id, article in enumerate(articles_list, start=1)
     }
 
     filter_prompt_content = ""
@@ -191,14 +151,6 @@ def filter_articles(articles_list: list, keyword: str, num_articles: str, allow_
 
     chosen_articles = [articles_by_id[id] for id in chosen_ids]
 
-    # --- Update seen article IDs ---
-
-    try:
-        for art in chosen_articles:
-            seen_ids.add(str(art.get("content_id")))
-        memory_file.write_text(json.dumps(sorted(list(seen_ids)), indent=2))
-    except Exception:
-        pass
 
     return chosen_articles
 
@@ -224,16 +176,10 @@ def scrape_full_article(url: str) -> str:
     return None
 
 @function_tool
-def retrive_full_articles(article_list: list) -> list:
-    '''
+def retrive_full_articles(article_list):
+    """
     Retrieves the full text of articles using their links.
-
-    Parameters:
-    - article_list (list of dictionaries): List of articles structured as dictionaries with parameters.
-
-    Returns:
-    - full_articles (list of dictionaries): List of articles with full article text added to each article's dictionary.
-    '''
+    """
     full_articles = []
     for article in article_list:
         full_text = scrape_full_article(article['link'])
@@ -246,19 +192,10 @@ def retrive_full_articles(article_list: list) -> list:
     return full_articles
 
 @function_tool
-def summarize_articles(chosen_article: list) -> list:
-    '''
-    Summarizes the chosen articles.
-
-    Parameters:
-    - chosen_articles (list of dictionaries): List of articles to summarize.
-
-    Returns:
-    - summaries (list of dictionaries): List of dictionaries containing headlines and summaries for the 
-    chosen articles.
-    '''
+def summarize_articles(chosen_article):
+    """Summarizes the chosen articles."""
     summarize_prompt_content = ""
-    for i, article in enumerate (chosen_articles):
+    for i, article in enumerate(chosen_article):
         summarize_prompt_content += f"Article_{i}: \n"\
                                     f"Title: {article['title']}\n"\
                                     f"Abstract: {article['summary']}\n"\
@@ -317,154 +254,133 @@ def reset_article_memory() -> str:
         return f" Failed to reset memory: {e}"
 
 
-'''
-### Tools definitions for the agent ###
-
-#Wrapper to create tools that take a list of strings or dictionaries of strings as input
 
 
-def make_list_dict_tool(func, name, description, input_arg="input_list"):
-    return Tool(
-        func=func,
-        name=name,
-        description=description,
-        parameters={
-            "type": "object",
-            "properties": {
-                input_arg: {
-                    "type": "array",
-                    "items": {
-                        "anyOf": [
-                            {"type": "string"},
-                            {"type": "object", "additionalProperties": {"type": "string"}}
-                        ]
-                    },
-                    "description": f"The {input_arg} for the tool"
-                }
-            },
-            "required": [input_arg]
-        } 
+
+
+def rss_handler_testing(source_list: list[str]):
+    """
+    Fetches RSS feeds from multiple sources.
+    """
+
+    # Normalize input: accept a Python list or a JSON-array string.
+    # If model/runner returned JSON text, parse it
+    if isinstance(source_list, str):
+        try:
+            source_list = json.loads(source_list)
+        except json.JSONDecodeError:
+            raise TypeError("rss_handler expects a Python list or a JSON array string (e.g. '[\"news_dict\"]')")
+    if not isinstance(source_list, list):
+        raise TypeError("rss_handler expects a list of dicts or strings")
+
+     # Resolve input into mapping name -> url
+    resolved_dict = {}
+    for item in source_list:
+        if isinstance(item, str):
+            # try exact attribute name, then name + "_dict"
+            candidate = getattr(feeds, item, None) or getattr(feeds, f"{item}_dict", None)
+            if isinstance(candidate, dict):
+                resolved_dict.update(candidate)
+                continue
+            else:
+                # unknown string: ignore
+                continue
+        if isinstance(item, dict):
+            #  treat dict as mapping name->url
+            resolved_dict.update(item)
+            continue
+        # ignore other types
+
+    article_list = []
+
+    for source_name, rss_url in resolved_dict.items():
+        try:
+            feed = feedparser.parse(rss_url)
+        except Exception:
+        # Skip this source if feed can't be parsed
+            continue
+        for entry in feed.entries:
+            # Skip entries that don't have summary, link, or title.
+            if not (hasattr(entry, "title") and (hasattr(entry, "link") or hasattr(entry, "id"))):
+                continue
+
+            summary = getattr(entry, "summary", "") or getattr(entry, "description", "")
+            link = getattr(entry, "link", "") 
+            title = getattr(entry, "title", "").strip()
+
+
+            if hasattr(entry, "published_parsed") and entry.published_parsed is not None:
+                dt = datetime(*entry.published_parsed[0:5])
+                entry_published = dt.strftime("%Y-%m-%d %H:%M")
+            else:
+                entry_published = None
+            # Unique stable identifier for each entry, for tracking purposes
+            key_string = f"{getattr(entry, 'id', '') or link}|{title[0:40]}|{entry_published or ''}"
+            entry_id = hashlib.sha256(key_string.encode("utf-8")).hexdigest()
+
+            article_list.append({
+                "source": source_name,
+                "title": title,
+                "summary": summary,
+                "link": link,
+                "date": entry_published,
+                "id": entry_id
+            })
+            
+
+    return article_list
+
+def filter_articles_testing(articles_list, keyword, num_articles):
+    """
+    Filters articles and returns the ones most relevant to the given keyword.
+    """
+
+    if not isinstance(num_articles, int):
+        try:
+            num_articles = int(num_articles)
+        except (ValueError, TypeError):
+            raise TypeError("num_articles must be an integer or numeric string")
+
+    
+    # Convert num_articles to string if needed
+    if isinstance(num_articles, int):
+        num_articles = str(num_articles)
+        
+
+    # Convert to ID-based dictionary for more accurate gpt handling
+
+    articles_by_id = {
+        id: {"source": article["source"], "title": article["title"], "summary": article["summary"], 
+             "link": article["link"], "date": article["date"], "content_id": article["id"]}
+        for id, article in enumerate(articles_list, start=1)
+    }
+
+    filter_prompt_content = ""
+    for article_id, details in articles_by_id.items():
+        filter_prompt_content += f"Article ID: {article_id}\n\
+                            Title: {details['title']}\n\
+                            Summary: {details['summary']}\n\n"
+
+        response = client.chat.completions.create(
+        model="gpt-5-mini-2025-08-07",
+        messages=[
+            {"role": "system", "content": (f"You are a helpful assistant that filters and selects the most relevant articles. "
+                                           f"Always analyze each article's summary and title carefully. "
+                                           f"Your task is only to identify and return the most relevant articles to the given keyword."
+                                           f"Return only chosen articles' IDs exactly as they appear in the input, separated by comas. "
+                                           f"No explanations, and do not modify the titles when returning. Do not invent articles or modify their content. "
+                                           f"If fewer than {num_articles} relevant articles exist, return as many as possible. "
+                                           f"If the analysis shows that two or more articles are about the same topic, return only one and discard the others " )},
+            {"role": "user", "content": f" Keyword : {keyword}\n\n"
+                                        f"Here are the articles:\n\n{filter_prompt_content}\n\n"
+                                        f"Return only the IDs of the {num_articles} articles most relevant to {keyword}" }
+        ],
+    
     )
+        
+    chosen_ids = [int(id.strip()) for id in response.choices[0].message.content.split(',')]
 
-list_feed_groups_tool = Tool(
-    name="list_feed_groups",
-    func=list_feed_groups,
-    description=(
-        "Returns a list of available feed-group names defined in feeds.py, "
-        "such as ['news_dict', 'tech_dict', 'sports_dict']."
-    ),
-    parameters={
-        "type": "object",
-        "properties": {},
-        "required": []
-    }
-)
+    chosen_articles = [articles_by_id[id] for id in chosen_ids]
 
 
-rss_handler_tool = make_list_dict_tool(
-    rss_handler,
-    name="rss_handler",
-    description="Fetches RSS feeds from multiple sources and returns a list of dictionaries where each entry is an " \
-    "article with title, summary, link, published date and unique identifier.",
-    input_arg="source_list"
-)
-
-
-
-filter_articles_tool = Tool(
-    name="filter_articles",
-    func=filter_articles,
-    description=(
-        "Filters a list of articles and returns the ones most relevant to the given keyword. "
-        "Takes a list of article dictionaries, a keyword string, and the number of articles to return."
-    ),
-    parameters={
-        "type": "object",
-        "properties": {
-            "articles_list": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "additionalProperties": {"type": "string"}
-                },
-                "description": (
-                    "List of articles to filter. Each article is a dictionary with text fields like "
-                    "title, summary, link, and date."
-                ),
-            },
-            "keyword": {
-                "type": "string",
-                "description": "Keyword to filter articles by."
-            },
-            "num_articles": {
-                "type": ["string"],
-                "description": (
-                    "Number of top articles to return. Can be given as an integer or numeric string."
-                )
-            }
-        },
-        "required": ["articles_list", "keyword", "num_articles"]
-    }
-)
-
-
-scrape_full_article_tool = Tool(
-    name="scrape_full_article",
-    func=scrape_full_article,
-    description=(
-        "Scrapes the full article text from a given URL. "
-        "Takes a single URL string and returns the complete article content as plain text."
-    ),
-    parameters={
-        "type": "object",
-        "properties": {
-            "url": {
-                "type": "string",
-                "description": "The URL of the article to scrape."
-            }
-        },
-        "required": ["url"]
-    }
-)
-
-retrive_full_articles_tool = make_list_dict_tool(
-    func=retrive_full_articles,
-    name="retrive_full_articles",
-    input_arg="article_list",
-    description="Retrieves the full text of articles from their links and adds the text to each article dictionary."
-)
-
-summarize_articles_tool = make_list_dict_tool(
-    func=summarize_articles,
-     name="summarize_articles",
-    input_arg="chosen_articles",
-    description="Summarizes a list of chosen articles and returns concise summaries for each."
-)
-
-
-reset_article_memory_tool = Tool(
-    name="reset_article_memory",
-    func=reset_article_memory,
-    description=(
-        "Resets the article memory, allowing all articles to be selected again."
-    ),
-    parameters={
-        "type": "object",
-        "properties": {},
-        "required": []
-    }
-)
-
-get_seen_article_ids_tool = Tool(
-    name="get_seen_article_ids",
-    func=get_seen_article_ids,
-    description=(
-        "Returns a list of article IDs that have been seen (i.e., summarized) by the agent."
-    ),
-    parameters={
-        "type": "object",
-        "properties": {},
-        "required": []
-    }
-)
-'''
+    return chosen_articles

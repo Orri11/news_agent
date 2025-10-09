@@ -67,16 +67,13 @@ query = "give me some articles about football in Europe"
 
 ```
 
-The output is a **list of dictionaries**, each containing:
+The output is a text of the structure Headline,Summary for each article.
 
 ```python
-[
-    {
-        "headline": "Article Headline",
-        "summary": "Short summary of the article"
-    },
-    ...
-]
+        "Headline: Top 10 AI Tools That Will Transform Your Content Creation in 2025\n"
+        "Summary:A practical roundup of ten AI-driven content tools creators can use in 2025 — covering language models (ChatGPT), visual/design platforms (Canva Magic Studio, MidJourney), video and avatar tools (RunwayML, Synthesia), audio and voice (Descript, ElevenLabs), and marketing/optimization tools (Tribescaler, Clickable, CopyAI). The article describes each tool’s core strengths, typical use cases, pricing tiers, and how these tools can speed workflows and amplify — not replace — human creativity.\n"
+        "Headline: Bank of England warns AI stock bubble rivals 2000 dotcom peakn"
+        "Summary: he Bank of England warns that equity market valuations — driven by concentration in a few AI-focused giants (notably Nvidia, Microsoft, Apple, Amazon, Meta) — resemble dotcom-era extremes, raising the risk of a sharp correction. The report highlights high valuation metrics and index concentration (about 30% of S&P value from five firms), explains potential spillovers to the financial system, and frames the concern as whether investor expectations for AI-driven profits are outpacing realistic earnings prospects.
 ```
 
 ---
@@ -98,7 +95,7 @@ pytest -q
 Or a single file:
 
 ```bash
-pytest -q evals/test_behavior.py
+pytest -q eval/test_behavior.py
 ```
 
 ---

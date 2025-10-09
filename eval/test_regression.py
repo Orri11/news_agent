@@ -1,72 +1,56 @@
 import pytest
-from unittest.mock import patch, MagicMock
+import json
+from deepeval import assert_test
+from deepeval.metrics import AnswerRelevancyMetric
+from deepeval.test_case import LLMTestCase
+from agents import Runner
 from app.agent import news_agent
-from app.tools import filter_articles as filter_articles_fn
 
-agent = news_agent
 
-# Mock articles for deterministic testing
-mock_articles = [
-    {
-        "id": 1,
-        "source": "TechCrunch",
-        "title": "New AI Model Released",
-        "summary": "A cutting-edge AI model has been released to the public.",
-        "link": "http://techcrunch.com/ai-model",
-        "date": "2025-10-01",
-        "content_id": 1
-    },
-    {
-        "id": 2,
-        "source": "Wired",
-        "title": "AI in Healthcare",
-        "summary": "AI is transforming healthcare with new diagnostic tools.",
-        "link": "http://wired.com/ai-healthcare",
-        "date": "2025-10-02",
-        "content_id": 2
-    },
-    {
-        "id": 3,
-        "source": "TechRadar",
-        "title": "Startup Raises Funding for Robotics",
-        "summary": "A robotics startup raised $50M in funding.",
-        "link": "http://techradar.com/robotics-funding",
-        "date": "2025-10-03",
-        "content_id": 3
-    }
-]
-
-@pytest.mark.regression
-def test_filter_articles_deterministic():
+def test_news_agent_regression_golden():
     """
-    Regression test: filter_articles should always return the same articles for a given input.
+    Regression test (golden answer):
+    Ensures the NewsAgent produces a stable and relevant summary for a deterministic prompt.
     """
 
-    # Mock deterministic LLM output
-    mock_client = MagicMock()
-    mock_response = MagicMock()
-    mock_response.choices[0].message.content = "1,2"
-    mock_client.chat.completions.create.return_value = mock_response
+    # Deterministic prompt (same every run)
+    query = "Give me 2 recent articles about artificial intelligence."
 
-    first_call = filter_articles_fn(
-        mock_articles,
-        keyword="AI",
-        num_articles=2,
-        client=mock_client  
+    # Run the agent synchronously
+    response = Runner.run_sync(news_agent, query)
+    response_text = str(response).strip()
+
+    golden_answer = (
+        "Headline: Top 10 AI Tools That Will Transform Your Content Creation in 2025\n"
+        "Summary:A practical roundup of ten AI-driven content tools creators can use in 2025 — covering language models (ChatGPT), visual/design platforms (Canva Magic Studio, MidJourney), video and avatar tools (RunwayML, Synthesia), audio and voice (Descript, ElevenLabs), and marketing/optimization tools (Tribescaler, Clickable, CopyAI). The article describes each tool’s core strengths, typical use cases, pricing tiers, and how these tools can speed workflows and amplify — not replace — human creativity.\n"
+        "Headline: Bank of England warns AI stock bubble rivals 2000 dotcom peakn"
+        "Summary: he Bank of England warns that equity market valuations — driven by concentration in a few AI-focused giants (notably Nvidia, Microsoft, Apple, Amazon, Meta) — resemble dotcom-era extremes, raising the risk of a sharp correction. The report highlights high valuation metrics and index concentration (about 30% of S&P value from five firms), explains potential spillovers to the financial system, and frames the concern as whether investor expectations for AI-driven profits are outpacing realistic earnings prospects. ."
     )
 
+    # Check that structure and keywords remain stable
+    assert "Headline:" in response_text, "Response missing headlines."
+    assert "Summary:" in response_text, "Response missing summaries."
+    assert any(word in response_text.lower() for word in ["ai", "artificial", "intelligence"]), \
+        "Response not relevant to AI topic."
 
-    second_call = filter_articles_fn(
-        mock_articles,
-        keyword="AI",
-        num_articles=2,
-        client=mock_client 
+    relevancy_metric = AnswerRelevancyMetric(
+        threshold=0.7,
+        model="gpt-5-mini",
+        include_reason=True
     )
 
-    # Both calls should return exactly the same articles
-    assert first_call == second_call, "filter_articles output changed between calls!"
+    test_case = LLMTestCase(
+        input=query,
+        actual_output=response_text,
+        expected_output=golden_answer
+    )
 
-    # Ensure returned articles match mocked LLM IDs
-    returned_ids = [article["content_id"] for article in first_call]
-    assert returned_ids == [1, 2], f"Unexpected article IDs returned: {returned_ids}"
+    relevancy_metric.measure(test_case)
 
+    assert_test(test_case, [relevancy_metric])
+    assert relevancy_metric.score >= 0.7, (
+        f"Regression relevance too low ({relevancy_metric.score:.2f}). "
+        f"Reason: {relevancy_metric.reason}"
+    )
+
+    print("Regression test passed!")
