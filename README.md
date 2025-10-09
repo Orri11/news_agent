@@ -24,6 +24,7 @@ repo/
 │  └─ test_regression.py
 ├─ .env.example
 ├─ requirements.txt
+├─ pyproject.toml
 ├─ README.md
 ```
 
@@ -63,7 +64,7 @@ pip install -r requirements.txt
 python -m app.agent
 
 # Example query
-query = "give me some articles about football in Europe"
+query = "give me some articles about artifical intelligence"
 
 ```
 
