@@ -30,6 +30,11 @@ repo/
 
 ---
 
+## Requirements 
+
+- Python 3.12
+- Dependencies listed in `requirements.txt`
+
 ## Setup
 
 1. **Clone the repository**
@@ -42,7 +47,7 @@ cd repo
 2. **Create a virtual environment and activate it**
 
 ```bash
-python -m venv venv
+python -m venv venv 
 source venv/bin/activate  
 ```
 
