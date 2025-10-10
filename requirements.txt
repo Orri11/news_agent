@@ -4,8 +4,6 @@ openai-agents== 0.3.3
 python-dotenv==1.1.1
 deepeval==3.6.0
 pytest==8.4.2
-ruf==0.13.2
-black==25.9.0
 feedparser==6.0.12
 beautifulsoup4==4.14.2
 
